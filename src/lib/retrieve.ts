@@ -21,6 +21,28 @@ function hasEmbeddingKey(): boolean {
   return Boolean(process.env.GOOGLE_GENERATIVE_AI_API_KEY);
 }
 
+/**
+ * Minimum cosine similarity for a chunk to reach the model.
+ * Calibrate this for your embedding model (similarity scales differ between
+ * models). Set RETRIEVAL_MIN_SIMILARITY=0 to disable the cutoff.
+ */
+export const DEFAULT_MIN_SIMILARITY = 0.3;
+
+export function minSimilarity(): number {
+  const raw = process.env.RETRIEVAL_MIN_SIMILARITY;
+  if (raw === undefined || raw.trim() === "") return DEFAULT_MIN_SIMILARITY;
+  const n = Number(raw);
+  return Number.isFinite(n) ? n : DEFAULT_MIN_SIMILARITY;
+}
+
+/** Drop weak matches so the model is not handed unrelated passages as "sources". */
+export function filterByRelevance<T extends { similarity: number }>(
+  chunks: T[],
+  threshold: number = minSimilarity()
+): T[] {
+  return chunks.filter((c) => Number.isFinite(c.similarity) && c.similarity >= threshold);
+}
+
 export async function retrieveContext(
   query: string,
   matchCount = 6
@@ -48,7 +70,7 @@ export async function retrieveContext(
     return [];
   }
 
-  return (data ?? []) as RetrievedChunk[];
+  return filterByRelevance((data ?? []) as RetrievedChunk[]);
 }
 
 export function formatRetrievedForPrompt(chunks: RetrievedChunk[]): string {

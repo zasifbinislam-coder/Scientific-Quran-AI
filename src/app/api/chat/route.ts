@@ -95,7 +95,7 @@ function markKeyRateLimited(apiKey: string, durationMs = 65_000) {
 
 function pickModel(
   useWebSearch: boolean,
-  google: ReturnType<typeof createGoogleGenerativeAI>
+  google: ReturnType<typeof createGoogleGenerativeAI> | null
 ): LanguageModel {
   const provider = (process.env.LLM_PROVIDER ?? "google").toLowerCase();
   if (provider === "openai") {
@@ -104,6 +104,7 @@ function pickModel(
   if (provider === "anthropic") {
     return anthropic(process.env.ANTHROPIC_MODEL ?? "claude-sonnet-4-6");
   }
+  if (!google) throw new Error("Google client was not initialised for the google provider.");
   const defaultModel = useWebSearch
     ? process.env.GOOGLE_GROUNDED_MODEL ?? "gemini-2.5-flash"
     : process.env.GOOGLE_MODEL ?? "gemini-flash-latest";
@@ -194,12 +195,18 @@ export async function POST(req: Request) {
 
   // User-opted web search is only available on the Google provider.
   const provider = (process.env.LLM_PROVIDER ?? "google").toLowerCase();
-  const useWebSearch = Boolean(body.useWebSearch) && provider === "google";
+  const usesGoogle = provider !== "openai" && provider !== "anthropic"; // same default as pickModel
+  const useWebSearch = Boolean(body.useWebSearch) && usesGoogle;
 
-  // Build a per-request Google client with a rotated API key (skipping
-  // any keys we already know are in cooldown from a recent 429).
-  const { apiKey } = rotatedGoogleKey();
-  const google = createGoogleGenerativeAI({ apiKey });
+  // Only the Google provider needs a Gemini key. Build a per-request client
+  // with a rotated key (skipping keys in cooldown from a recent 429); other
+  // providers must not require GOOGLE_GENERATIVE_AI_API_KEY at all.
+  let apiKey: string | null = null;
+  let google: ReturnType<typeof createGoogleGenerativeAI> | null = null;
+  if (usesGoogle) {
+    apiKey = rotatedGoogleKey().apiKey;
+    google = createGoogleGenerativeAI({ apiKey });
+  }
 
   const result = streamText({
     model: pickModel(useWebSearch, google),
@@ -207,7 +214,7 @@ export async function POST(req: Request) {
     messages: modelMessages,
     temperature: 0.4,
     ...(useWebSearch
-      ? { tools: { google_search: google.tools.googleSearch({}) } }
+      ? { tools: { google_search: google!.tools.googleSearch({}) } }
       : {}),
     onError: ({ error }) => {
       // When this key hits a quota, mark it dead for 65s so future requests
@@ -223,7 +230,7 @@ export async function POST(req: Request) {
         msg.includes("resource_exhausted") ||
         msg.includes("429")
       ) {
-        markKeyRateLimited(apiKey);
+        if (apiKey) markKeyRateLimited(apiKey);
       }
     },
   });

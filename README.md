@@ -105,6 +105,8 @@ the Quran.
   - Gemini (default, free): `LLM_PROVIDER=google`, optional `GOOGLE_MODEL=gemini-2.0-flash` or `gemini-2.5-pro`.
   - Anthropic: `LLM_PROVIDER=anthropic`, set `ANTHROPIC_API_KEY`, optional `ANTHROPIC_MODEL=claude-sonnet-4-6` or `claude-opus-4-7`.
   - OpenAI: `LLM_PROVIDER=openai`, set `OPENAI_API_KEY`, optional `OPENAI_MODEL=gpt-4o`.
+  - Only the `google` provider needs a Gemini key; OpenAI and Anthropic deployments do not.
+  - Retrieval cutoff: chunks below `RETRIEVAL_MIN_SIMILARITY` (default 0.3, `0` disables) are not given to the model, and the prompt then flags that no sources matched. The right value depends on your embedding model, so calibrate it on a few real questions.
 - **Switch embedding provider**: `EMBEDDING_PROVIDER=openai` (1536 dims) instead of `google` (768 dims).
   If you change embedding dims, rerun [scripts/sql/init.sql](scripts/sql/init.sql) with the matching `VECTOR(n)` and re-ingest.
 - Adjust chunk size / overlap in [scripts/ingest-data.ts](scripts/ingest-data.ts)
